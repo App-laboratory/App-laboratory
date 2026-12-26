@@ -1,0 +1,38 @@
+# Redraws skyline.svg once a day, using only skyline.mjs from this repository.
+# It saves with the token GitHub issues for each run: valid for this repository only, and only while the run lasts.
+name: Draw skyline
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC
+  workflow_dispatch: # by hand, with "Run workflow"
+  public: # right away when the repository becomes public
+  push: # dry run on a working branch: draws, but saves nothing
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skyline-${{ github.ref }}
+
+jobs:
+  draw:
+    # No daily run while the repository is private, it would use up free minutes.
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Draw image
+        run: node skyline.mjs "$GITHUB_REPOSITORY_OWNER" skyline.svg
+      - name: Save
+        if: github.event_name != 'push'
+        run: |
+          if git diff --quiet -- skyline.svg; then echo "Nothing new."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Redraw skyline" -- skyline.svg
+          git push
