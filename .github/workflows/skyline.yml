@@ -1,4 +1,5 @@
 # Redraws skyline.svg once a day, using only skyline.mjs from this repository.
+# GitHub turns daily runs off after 60 days without activity in the repository. To turn them back on: Actions, Draw skyline, Enable workflow.
 # It saves with the token GitHub issues for each run: valid for this repository only, and only while the run lasts.
 name: Draw skyline
 
@@ -25,7 +26,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, pinned so that nobody can swap its content
       - name: Draw image
         run: node skyline.mjs "$GITHUB_REPOSITORY_OWNER" skyline.svg
       - name: Save

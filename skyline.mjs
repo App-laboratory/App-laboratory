@@ -1,7 +1,9 @@
 // Draws the GitHub contributions of the last year as one image: first the plain calendar, then it tilts and grows into 3D.
 // The image is only shapes and CSS motion, no script, so GitHub shows it inside a README.
-// Needs nothing but Node, no packages. Usage: node skyline.mjs <user> skyline.svg
+// Needs nothing but Node 18 or newer, no packages. Usage: node skyline.mjs <user> skyline.svg
 //            or with saved values for a dry run: node skyline.mjs values.json skyline.svg
+//            values.json is a list of all days in order: [{"date": "2026-01-31", "count": 12, "level": 2}, ...], level 0 to 4
+// The profile has to stay public with "Include private contributions" turned on, otherwise contributions are missing here.
 import fs from 'node:fs';
 const [, , source, target] = process.argv;
 if (!source || !target) throw new Error('Usage: node skyline.mjs <user|values.json> <target.svg>');
@@ -10,9 +12,14 @@ if (!source || !target) throw new Error('Usage: node skyline.mjs <user|values.js
 async function load(login) {
   let html = '';
   for (const wait of [5, 15, 40, 0]) {
-    const response = await fetch(`https://github.com/users/${encodeURIComponent(login)}/contributions`, { headers: { 'user-agent': 'profile-skyline', accept: 'text/html' } });
-    if (response.ok) { html = await response.text(); break; }
-    if (!wait) throw new Error(`GitHub answered ${response.status}, keeping the old image.`);
+    let problem;
+    try {
+      const response = await fetch(`https://github.com/users/${encodeURIComponent(login)}/contributions`, {
+        headers: { 'user-agent': 'profile-skyline', accept: 'text/html' }, signal: AbortSignal.timeout(30000) });
+      if (response.ok) { html = await response.text(); break; }
+      problem = `GitHub answered ${response.status}`;
+    } catch (error) { problem = `No connection to GitHub (${error.message})`; }
+    if (!wait) throw new Error(`${problem}, keeping the old image.`);
     await new Promise(done => setTimeout(done, wait * 1000));
   }
   const attr = (el, name) => el.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
@@ -33,6 +40,7 @@ async function load(login) {
 
 const days = source.endsWith('.json') ? JSON.parse(fs.readFileSync(source)) : await load(source);
 if (days.length < 300) throw new Error(`Got only ${days.length} days, keeping the old image.`);
+if (days.some((t, i) => i && Date.parse(t.date) - Date.parse(days[i - 1].date) !== 864e5)) throw new Error('A day is missing in the calendar, keeping the old image.');
 const count = days.map(t => t.count), level = days.map(t => t.level);
 const day = i => new Date(Date.parse(days[0].date + 'T00:00:00Z') + i * 864e5);
 const start = day(0).getUTCDay(); // the first day is not always a Sunday
@@ -44,7 +52,8 @@ const short = i => `${MON[day(i).getUTCMonth()]} ${day(i).getUTCDate()}`;
 const total = count.reduce((a, b) => a + b, 0), max = Math.max(1, ...count), best = count.indexOf(max);
 let longest = 0, longestEnd = 0, run = 0;
 count.forEach((n, i) => { run = n ? run + 1 : 0; if (run > longest) { longest = run; longestEnd = i; } });
-const current = run, n = count.length;
+const n = count.length;
+const going = longestEnd >= n - (count[n - 1] ? 1 : 2); // a day that has only just begun does not end the streak
 const F = [['#262b32', '#1b1f24', '#15181c'], ['#0f5a31', '#0a4224', '#07301a'], ['#0a8a45', '#066a34', '#044d25'], ['#2bb84c', '#1d8c38', '#146a29'], ['#4be365', '#2fb84a', '#1f8d36']];
 const X0 = 62, Y0 = 104, wx = 13.4, wy = 3.5, tx = -4.6, ty = 8.6, s = 0.84, H = 92;
 const r = v => Math.round(v * 100) / 100;
@@ -70,7 +79,9 @@ for (let w = 0; w < weeks; w++) { const m = day(firstDay(w)).getUTCMonth(); if (
 let months = '', lastMonth = -1, lastWeek = -9;
 for (let w = 0; w < weeks; w++) { const m = day(firstDay(w)).getUTCMonth(); if (m !== lastMonth) { const next = day(firstDay(w + 2)).getUTCMonth(); if (w - lastWeek > 2 && w < 52 && next === m) { months += `<text class="g" font-size="11" x="${r(X0 + w * wx + 7.6 * tx)}" y="${r(Y0 + w * wy + 7.6 * ty + 9)}">${MON[m]}</text>`; lastWeek = w; } lastMonth = m; } }
 const format = v => v.toLocaleString('en-US');
-const stat = (x, y, title, value, unit, note, offset) => `<g><text class="g" font-size="13" x="${x}" y="${y}">${title}</text><text class="z" x="${x}" y="${y + 40}">${value}</text><text class="t" font-size="14" x="${x + offset}" y="${y + 24}">${unit}</text><text class="g" font-size="12" x="${x + offset}" y="${y + 40}">${note}</text></g>`;
+// The text stays in place. A number with more than three digits starts further left, so that it does not cover the text.
+const left = (x, value) => x - Math.max(0, format(value).length - 3) * 22;
+const stat = (x, y, title, value, unit, note, offset) => `<g><text class="g" font-size="13" x="${left(x, value)}" y="${y}">${title}</text><text class="z" x="${left(x, value)}" y="${y + 40}">${format(value)}</text><text class="t" font-size="14" x="${x + offset}" y="${y + 24}">${unit}</text><text class="g" font-size="12" x="${x + offset}" y="${y + 40}">${note}</text></g>`;
 // Plays once: 2.5 seconds of flat calendar, then it tilts, the bars grow, and the 3D image stays.
 // It starts when the page loads, even if the image is not in view yet. That is why it sits near the top of the README.
 // Visitors who prefer reduced motion see the finished 3D image right away.
@@ -90,7 +101,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 846 394" width
 <g class="f">${flatCalendar}</g>
 <g class="s">${stat(478, 34, 'Best day', max, 'contributions', short(best), 84)}
 ${stat(672, 34, 'Active days', count.filter(Boolean).length, 'days', 'of ' + n, 90)}
-${stat(24, 330, 'Longest streak', longest, 'days', longestEnd === n - 1 ? 'since ' + short(n - longest) + ', still going' : short(longestEnd - longest + 1) + ' to ' + short(longestEnd), 84)}</g>
+${stat(24, 330, 'Longest streak', longest, 'days', going ? 'since ' + short(longestEnd - longest + 1) + ', still going' : short(longestEnd - longest + 1) + ' to ' + short(longestEnd), 84)}</g>
 </svg>`;
 fs.writeFileSync(target, svg);
 console.log(`${target}: ${format(total)} contributions on ${n} days, ${Math.round(svg.length / 1024)} KB`);
