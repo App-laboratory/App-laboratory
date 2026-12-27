@@ -32,13 +32,17 @@ async function load(login) {
   }).sort((a, b) => a.date < b.date ? -1 : 1);
   const stated = Number(html.match(/([\d,]+)\s+contributions?\s+in the last year/)?.[1].replaceAll(',', ''));
   const total = days.reduce((s, t) => s + t.count, 0);
-  if (total !== stated) throw new Error(`The days add up to ${total}, GitHub says ${stated}. Keeping the old image.`);
+  // On Sundays the last year touches 54 weeks, but the calendar has room for 53. GitHub then leaves out the first week and still counts it in its total.
+  const yearAgo = new Date(days.at(-1)?.date);
+  yearAgo.setUTCFullYear(yearAgo.getUTCFullYear() - 1);
+  const weekLeftOut = Date.parse(days[0]?.date) > yearAgo;
+  if (weekLeftOut ? !(stated >= total) : total !== stated) throw new Error(`The days add up to ${total}, GitHub says ${stated}. Keeping the old image.`);
   // For a private profile GitHub reports 0 contributions. Better to keep the old image than to show an empty one.
   if (!total) throw new Error('GitHub reports 0 contributions, keeping the old image.');
-  return days;
+  return { days, stated };
 }
 
-const days = source.endsWith('.json') ? JSON.parse(fs.readFileSync(source)) : await load(source);
+const { days, stated } = source.endsWith('.json') ? { days: JSON.parse(fs.readFileSync(source)) } : await load(source);
 if (days.length < 300) throw new Error(`Got only ${days.length} days, keeping the old image.`);
 if (days.some((t, i) => i && Date.parse(t.date) - Date.parse(days[i - 1].date) !== 864e5)) throw new Error('A day is missing in the calendar, keeping the old image.');
 const count = days.map(t => t.count), level = days.map(t => t.level);
@@ -49,7 +53,7 @@ const weeks = week(days.length - 1) + 1;
 const firstDay = w => Math.max(0, w * 7 - start);
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const short = i => `${MON[day(i).getUTCMonth()]} ${day(i).getUTCDate()}`;
-const total = count.reduce((a, b) => a + b, 0), max = Math.max(1, ...count), best = count.indexOf(max);
+const total = stated ?? count.reduce((a, b) => a + b, 0), max = Math.max(1, ...count), best = count.indexOf(max);
 let longest = 0, longestEnd = 0, run = 0;
 count.forEach((n, i) => { run = n ? run + 1 : 0; if (run > longest) { longest = run; longestEnd = i; } });
 const n = count.length;
